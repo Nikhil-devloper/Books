@@ -181,12 +181,11 @@ async/await is a cleaner way to work with Promises.
 
 ### Q11. `Promise.all` vs `allSettled` vs `race` vs `any`? `[Critical]`
 
-| Method | Resolves when | Rejects when | Result |
-|--------|---------------|--------------|--------|
-| **`Promise.all`** | All fulfill | First rejection | Array of values (order preserved) |
-| **`Promise.allSettled`** | All settle | Never (for input rejections) | `{status, value\|reason}[]` |
-| **`Promise.race`** | First settles | First rejection (if it rejects first) | That value/reason |
-| **`Promise.any`** | First fulfillment | **All** reject → `AggregateError` | First fulfilled value |
+JavaScript provides four methods to handle multiple promises:
+1. Promise.all() – Waits for all promises to fulfill. If any one rejects, the entire operation rejects.
+2. Promise.allSettled() – Waits for all promises to finish, regardless of success or failure, and returns individual results.
+3. Promise.race() – Returns the result of the first promise to settle, whether fulfilled or rejected.
+4. Promise.any() – Returns the first successfully fulfilled promise. It ignores failures unless all promises reject.
 
 **Answer:** Use `all` when every result is required; `allSettled` when you need every outcome; `race` for timeouts/first done; `any` for first success among mirrors.
 **Example:**
