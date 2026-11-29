@@ -337,9 +337,18 @@ console.log('F');
 ---
 
 ### Q19. How would you debug a slow Node.js API in production? `[High]`
-**Answer:** Check event-loop lag, CPU vs I/O wait, memory growth, and slow downstream calls. Use APM (latency breakdown), logs with correlation IDs, `clinic doctor`/`flame`, and metrics (p99, GC pauses). Distinguish blocked loop (CPU/sync) from slow await (DB/network).
-**Example:** High CPU + rising lag → CPU bound or sync I/O. Low CPU + high latency → waiting on DB/HTTP; optimize queries or concurrency limits.
-**Follow-up:** What is event loop utilization? → Fraction of time the loop is busy; ELU near 1.0 means little idle capacity.
+**Answer:**
+First, I would verify whether the API is actually slow by comparing its current response time with historical metrics. I would also check whether any recent deployment or code change caused the degradation.
+
+Next, I would check infrastructure resources like CPU, memory, traffic and autoscaling to ensure we have sufficient resources.
+
+Then, I would use monitoring tools like Dynatrace to identify where the request is spending most of its time, whether in our Node.js application, database or downstream APIs.
+
+Based on the findings, I would investigate database queries, unnecessary API calls, caching opportunities and any blocking operations in Node.js.
+
+I would also consider external factors. For example, mobile users might experience slow responses because of geographical location, ISP or network connectivity issues, even when our backend is healthy.
+
+Finally, after fixing the identified issue, I would monitor the API again to verify that performance has improved.
 
 ---
 
