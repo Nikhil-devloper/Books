@@ -143,15 +143,27 @@ new Dog('Rex').speak(); // Rex woof
 ---
 
 ### Q9. Explain Promises and states. `[Critical]`
-**Answer:** A Promise is a placeholder for a future value with states: **pending**, **fulfilled**, **rejected**. Settling is one-way. `.then` returns a new Promise (chainable). Unhandled rejections are serious in Node (can crash depending on version/flags). Prefer `async/await` for readability; still know `.then` for composition.
-**Example:**
-```js
-const p = new Promise((resolve, reject) => {
-  fs.readFile('f.txt', (e, d) => (e ? reject(e) : resolve(d)));
-});
-p.then(buf => buf.toString()).catch(err => console.error(err));
-```
-**Follow-up:** Promise vs callback hell? → Promises flatten chains and centralize errors via `.catch` / try-catch with await.
+**Answer:** 
+A Promise is JavaScript's way of handling an operation that takes time and will give us a result later.
+
+For example:
+- Fetching data from an API.
+- Reading a file.
+- Querying a database.
+
+It has three states:
+
+Pending: Operation is still running.
+
+Fulfilled: Operation completed successfully.
+
+Rejected: Operation failed.
+
+Once settled (fulfilled or rejected), its state cannot change.
+
+We use .then() to handle success and .catch() to handle errors. Each .then() returns a new Promise, allowing chaining.
+
+Promises avoid callback hell and make asynchronous code easier to manage. We can also use async/await for cleaner syntax.
 
 ---
 
