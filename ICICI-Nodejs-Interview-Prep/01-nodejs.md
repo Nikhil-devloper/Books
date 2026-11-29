@@ -238,7 +238,7 @@ app.get('/x', (req, res) => {
 
 ### Q13. What is the difference between `require` and ES modules `import`? `[Medium]`
 **Answer:** 
-Both systems load dependencies, but CommonJS uses runtime require() calls, whereas ES Modules declare static dependencies that Node.js can resolve before executing the module.
+Both systems load dependencies, but CommonJS uses runtime require() calls, whereas ES Modules declare static dependencies that Node.js can resolve before executing the module. ES Modules also support dynamic import(), which returns a Promise and allows modules to be loaded conditionally or when needed
 
 **Example:**
 ```js
