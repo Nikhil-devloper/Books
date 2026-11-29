@@ -168,19 +168,14 @@ Promises avoid callback hell and make asynchronous code easier to manage. We can
 ---
 
 ### Q10. How does `async`/`await` work? `[Critical]`
-**Answer:** `async` functions always return a Promise. `await` pauses the **async function** (not the whole thread) until the Promise settles, then continues as a microtask. Errors become rejected Promises; use `try/catch`. Parallelism needs starting multiple Promises before awaiting them.
-**Example:**
-```js
-async function load() {
-  // sequential — slower
-  const a = await fetchA();
-  const b = await fetchB();
+**Answer:** 
 
-  // parallel — better
-  const [c, d] = await Promise.all([fetchA(), fetchB()]);
-}
-```
-**Follow-up:** Does await block the event loop? → No. Only the async function’s continuation waits; other events still run.
+async/await is a cleaner way to work with Promises.
+- async makes a function always return a Promise.
+- await waits for a Promise to settle before moving to the next line inside that function.
+- await pauses only the async function, not the entire event loop.
+- Use try/catch to handle errors.
+- Promise.all() runs multiple Promises in parallel.
 
 ---
 
