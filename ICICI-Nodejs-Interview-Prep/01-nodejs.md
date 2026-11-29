@@ -237,7 +237,9 @@ app.get('/x', (req, res) => {
 ---
 
 ### Q13. What is the difference between `require` and ES modules `import`? `[Medium]`
-**Answer:** `require` is CommonJS — sync, runtime, caches in `require.cache`. ES `import` is static (hoisted), can be async for dynamic `import()`, and uses a separate module map. Mixing needs care (`.mjs`/`.cjs`/`"type": "module"`). CJS is still common in older Node codebases.
+**Answer:** 
+Both systems load dependencies, but CommonJS uses runtime require() calls, whereas ES Modules declare static dependencies that Node.js can resolve before executing the module.
+
 **Example:**
 ```js
 // CJS
