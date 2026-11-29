@@ -119,16 +119,9 @@ const bound = greet.bind(user, 'Hi'); // bound('!') => Hi Ada!
 ---
 
 ### Q7. Arrow functions vs regular functions? `[High]`
-**Answer:** Arrows have **lexical `this`**, no own `arguments`, cannot be used with `new`, and have no `prototype`. Regular functions get dynamic `this` and are constructors when called with `new`. Use arrows for callbacks; use regular methods when you need dynamic `this`.
-**Example:**
-```js
-class Timer {
-  delay = 100;
-  start() {
-    setTimeout(() => console.log(this.delay), 0); // arrow keeps class this
-  }
-}
-```
+**Answer:** 
+Arrow functions are shorter and don't have their own this. They inherit this from their surrounding scope. 
+
 **Follow-up:** Arrow as object method? → Usually wrong — `this` won’t be the object when called as `obj.method()`.
 
 ---
