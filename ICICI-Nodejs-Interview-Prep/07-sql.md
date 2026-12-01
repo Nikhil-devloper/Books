@@ -1,713 +1,260 @@
-# SQL Interview Prep — ICICI Node.js Backend (First Technical Round)
+# SQL Interview Prep — Practical Node.js Backend
 
-Practical SQL for banking-style schemas. Prefer clear, correct answers with a short query example.
+Practical SQL for backend interviews. Prioritize joins, indexes, transactions, concurrency, and query debugging. Answers are short and use PostgreSQL-style examples unless noted.
 
----
+## Q1. Primary key vs foreign key? `[Critical]`
 
-### Q1. What is a Primary Key (PK)? `[Critical]`
+**Answer:** A primary key uniquely identifies each row and cannot be NULL. A foreign key references a key in another table and prevents references to rows that do not exist.
 
-**Answer:** A primary key uniquely identifies each row in a table. It must be UNIQUE and NOT NULL. A table has one primary key, which can be a single column or a composite of columns. Databases use the PK for lookups and as the target of foreign keys.
-
-**Example:**
 ```sql
-CREATE TABLE users (
-  id UUID PRIMARY KEY,
-  email VARCHAR(255) NOT NULL UNIQUE
+CREATE TABLE users (id BIGINT PRIMARY KEY);
+CREATE TABLE orders (
+  id BIGINT PRIMARY KEY,
+  user_id BIGINT REFERENCES users(id)
 );
 ```
 
-**Follow-up:** Surrogate keys (UUID/serial) vs natural keys (email) — banks often use surrogate PKs and unique constraints on business identifiers.
+## Q2. What is the difference between PRIMARY KEY and UNIQUE?
 
----
+**Answer:** Both enforce uniqueness. A table has one primary-key constraint (which may contain multiple columns); it cannot contain NULL. A table can have multiple UNIQUE constraints. NULL handling in unique constraints varies by database.
 
-### Q2. What is a Foreign Key (FK)? `[Critical]`
+## Q3. What is an index? Why not index every column? `[Critical]`
 
-**Answer:** A foreign key is a column (or set of columns) that references a primary/unique key in another table. It enforces referential integrity so you cannot point to a missing parent row. Actions like `ON DELETE RESTRICT/CASCADE/SET NULL` define what happens when the parent is deleted.
+**Answer:** An index helps the database find or sort rows without scanning the whole table. It improves some reads, but consumes storage and makes inserts, updates, and deletes more expensive. Add indexes based on actual query patterns.
 
-**Example:**
 ```sql
-CREATE TABLE accounts (
-  id UUID PRIMARY KEY,
-  user_id UUID NOT NULL,
-  CONSTRAINT accounts_user_id_fkey
-    FOREIGN KEY (user_id) REFERENCES users(id)
-    ON DELETE RESTRICT
-);
+CREATE INDEX idx_orders_user_id ON orders(user_id);
 ```
 
-**Follow-up:** For money tables, prefer `RESTRICT`/`NO ACTION` over `CASCADE` so deletes cannot silently wipe balances.
+## Q4. What is a composite index? Does column order matter? `[High]`
 
----
+**Answer:** A composite index contains multiple columns. Column order matters: an index on `(user_id, created_at)` is useful for filtering by `user_id`, or by `user_id` and a date range. It is generally not the right index for filtering only by `created_at`.
 
-### Q3. What is an index, and why do indexes matter? `[Critical]`
-
-**Answer:** An index is a data structure (commonly B-tree) that speeds up lookups, joins, sorting, and some filters by avoiding full table scans. Indexes speed reads but add cost to writes and use disk. Index columns used in `WHERE`, `JOIN`, and often `ORDER BY`.
-
-**Example:**
 ```sql
-CREATE INDEX idx_accounts_user_id ON accounts(user_id);
-CREATE UNIQUE INDEX idx_users_email ON users(email);
+CREATE INDEX idx_orders_user_date ON orders(user_id, created_at);
 ```
 
-**Follow-up:** Unused indexes waste write throughput — review with `pg_stat_user_indexes` / slow query logs.
+## Q5. How do you decide which columns to index?
 
----
+**Answer:** Look at frequent and slow queries. Consider columns used in `WHERE`, `JOIN`, and `ORDER BY`, their selectivity, and the write cost. Confirm the improvement with `EXPLAIN`; don't add indexes blindly.
 
-### Q4. What is a composite index? How does column order matter? `[High]`
+## Q6. Explain INNER JOIN vs LEFT JOIN. `[Critical]`
 
-**Answer:** A composite index covers multiple columns in a defined left-to-right order. A query can use the leading columns efficiently; skipping the first column usually prevents a full use of that index (depending on engine and index-only/skip-scan support). Put equality columns first, then range columns, matching your hottest queries.
+**Answer:** INNER JOIN returns only rows that match on both sides. LEFT JOIN returns every row from the left table and matching rows from the right; if there is no match, right-side columns are NULL.
 
-**Example:**
 ```sql
--- Good for: WHERE user_id = ? AND created_at >= ?
-CREATE INDEX idx_txn_user_created ON transactions(user_id, created_at);
-
--- Uses index well:
-SELECT * FROM transactions
-WHERE user_id = '...' AND created_at >= '2024-01-01';
-
--- May not use the composite well if only filtering created_at
-SELECT * FROM transactions WHERE created_at >= '2024-01-01';
-```
-
-**Follow-up:** Covering indexes (include all selected columns) can avoid heap lookups — useful for hot read paths.
-
----
-
-### Q5. Clustered vs non-clustered indexes? `[High]`
-
-**Answer:** A **clustered** index defines the physical order of table rows (one per table; in SQL Server the PK is often clustered; in InnoDB the PK is the clustered index). A **non-clustered** index is a separate structure pointing to rows. Postgres does not use “clustered index” the same way — its heap is unordered by default; `CLUSTER` rewrites once, and indexes are separate B-trees. InnoDB: secondary indexes store PK values as the row pointer.
-
-**Example:**
-```sql
--- MySQL InnoDB: PRIMARY KEY is clustered
-CREATE TABLE ledger (
-  id BIGINT PRIMARY KEY,          -- clustered
-  account_id UUID NOT NULL,
-  amount_cents BIGINT NOT NULL
-);
-CREATE INDEX idx_ledger_account ON ledger(account_id); -- secondary / non-clustered
-```
-
-**Follow-up:** Choose a PK that grows (time-ordered/serial) carefully vs random UUIDs — random PKs can cause page splits/fragmentation in clustered engines.
-
----
-
-### Q6. Explain normalization: 1NF, 2NF, 3NF. `[Critical]`
-
-**Answer:** **1NF:** atomic values, no repeating groups — one value per column/row intersection. **2NF:** 1NF + every non-key attribute depends on the *whole* composite key (no partial dependency). **3NF:** 2NF + no transitive dependency (non-key attributes depend only on the key, not on other non-keys). Normalization reduces redundancy and update anomalies.
-
-**Example:**
-```text
-Bad (not 1NF): users.phones = "999,888"
-Bad (not 2NF): order_items(order_id, product_id, product_name, qty)
-               product_name depends only on product_id
-Bad (not 3NF): employees(id, dept_id, dept_name)
-               dept_name depends on dept_id
-
-Better: separate products, departments tables; store only FKs.
-```
-
-**Follow-up:** Interviewers want the dependency language, not just “split tables.”
-
----
-
-### Q7. What is denormalization, and when is it OK? `[High]`
-
-**Answer:** Denormalization intentionally stores redundant data (e.g. cached totals, duplicated names) to speed reads or simplify queries. Use it when measured read cost dominates and you can keep copies consistent (triggers, app writes, batch jobs). In banking, prefer a ledger of immutable events plus derived balances maintained carefully — not ad-hoc duplicated money fields without rules.
-
-**Example:**
-```sql
--- Derived balance table updated in the same transaction as ledger insert
-UPDATE accounts SET balance_cents = balance_cents - 500 WHERE id = $1;
-INSERT INTO ledger(account_id, amount_cents, ...) VALUES ($1, -500, ...);
-```
-
-**Follow-up:** Always name the consistency strategy — same transaction, async rebuild, or CQRS read model.
-
----
-
-### Q8. Explain JOIN types (INNER, LEFT, RIGHT, FULL, CROSS). `[Critical]`
-
-**Answer:** **INNER** returns matching rows only. **LEFT** returns all left rows plus matches (NULLs if no match). **RIGHT** is the mirror of LEFT. **FULL OUTER** returns rows from both sides with NULLs where unmatched. **CROSS** is a cartesian product. Prefer INNER/LEFT in app SQL; be explicit about predicates in the `ON` clause.
-
-**Example:**
-```sql
--- Users with their accounts (users without accounts still appear)
-SELECT u.id, u.email, a.id AS account_id
+-- All users, including users with no orders
+SELECT u.id, o.id AS order_id
 FROM users u
-LEFT JOIN accounts a ON a.user_id = u.id;
-
--- Only users who have at least one open account
-SELECT DISTINCT u.*
-FROM users u
-INNER JOIN accounts a ON a.user_id = u.id AND a.status = 'OPEN';
+LEFT JOIN orders o ON o.user_id = u.id;
 ```
 
-**Follow-up:** Filtering a LEFT JOINed table in `WHERE` can effectively turn it into an INNER JOIN — put those filters in `ON` if you need to keep non-matches.
+## Q7. What is the difference between WHERE and HAVING? `[Critical]`
 
----
+**Answer:** WHERE filters individual rows before grouping. HAVING filters groups after `GROUP BY`, usually using aggregate values.
 
-### Q9. GROUP BY and HAVING — what’s the difference? `[Critical]`
-
-**Answer:** `GROUP BY` aggregates rows into groups. `WHERE` filters rows *before* aggregation. `HAVING` filters groups *after* aggregation. Use `HAVING` for conditions on `COUNT`, `SUM`, etc.
-
-**Example:**
 ```sql
-SELECT user_id, COUNT(*) AS txn_count, SUM(amount_cents) AS total
-FROM transactions
-WHERE created_at >= DATE '2024-01-01'
+SELECT user_id, COUNT(*) AS order_count
+FROM orders
+WHERE status = 'PAID'
 GROUP BY user_id
-HAVING COUNT(*) >= 10
-ORDER BY total DESC;
+HAVING COUNT(*) > 5;
 ```
 
-**Follow-up:** Every selected non-aggregated column must appear in `GROUP BY` (SQL standard / Postgres).
+## Q8. What is the difference between COUNT(*) and COUNT(column)?
 
----
+**Answer:** `COUNT(*)` counts rows. `COUNT(column)` counts only rows where that column is not NULL.
 
-### Q10. What is a subquery? Correlated vs non-correlated? `[High]`
+## Q9. How do you find duplicate records? `[High]`
 
-**Answer:** A subquery is a query nested inside another. Non-correlated runs independently and returns a value/set. Correlated references the outer row and runs once per outer row (can be slow). Often rewrite correlated subqueries as joins or window functions for performance.
+**Answer:** Group by the field and use HAVING to keep groups with more than one row.
 
-**Example:**
-```sql
--- Non-correlated: accounts richer than average
-SELECT *
-FROM accounts
-WHERE balance_cents > (SELECT AVG(balance_cents) FROM accounts);
-
--- Correlated: users who have more than 3 accounts
-SELECT u.*
-FROM users u
-WHERE (
-  SELECT COUNT(*) FROM accounts a WHERE a.user_id = u.id
-) > 3;
-```
-
-**Follow-up:** `EXISTS` often beats `IN (SELECT ...)` for large nullable sets — know both.
-
----
-
-### Q11. What is a CTE (Common Table Expression)? `[High]`
-
-**Answer:** A CTE is a named temporary result defined with `WITH ... AS (...)`. It improves readability for multi-step logic and can be recursive for hierarchies. In Postgres, CTEs can act as optimization fences in older versions — still excellent for clarity.
-
-**Example:**
-```sql
-WITH daily AS (
-  SELECT account_id, DATE(created_at) AS d, SUM(amount_cents) AS net
-  FROM transactions
-  GROUP BY account_id, DATE(created_at)
-)
-SELECT account_id, d, net
-FROM daily
-WHERE net < 0
-ORDER BY d DESC;
-```
-
-**Follow-up:** Recursive CTE example — org chart or category trees with `WITH RECURSIVE`.
-
----
-
-### Q12. Explain window functions. `[High]`
-
-**Answer:** Window functions compute values across related rows *without collapsing* them like `GROUP BY`. Use `OVER (PARTITION BY ... ORDER BY ...)` for ranking, running totals, and previous/next row access. Critical for statements, leaderboards, and deduplication.
-
-**Example:**
-```sql
-SELECT
-  id,
-  account_id,
-  amount_cents,
-  SUM(amount_cents) OVER (
-    PARTITION BY account_id
-    ORDER BY created_at, id
-  ) AS running_balance,
-  ROW_NUMBER() OVER (
-    PARTITION BY account_id
-    ORDER BY created_at DESC
-  ) AS rn
-FROM transactions;
-
--- Latest txn per account
-SELECT * FROM (
-  SELECT t.*,
-         ROW_NUMBER() OVER (PARTITION BY account_id ORDER BY created_at DESC) AS rn
-  FROM transactions t
-) x
-WHERE rn = 1;
-```
-
-**Follow-up:** Know `ROW_NUMBER`, `RANK`, `DENSE_RANK`, `LAG`/`LEAD`, `SUM/AVG` as windows.
-
----
-
-### Q13. What is a database transaction? `[Critical]`
-
-**Answer:** A transaction groups SQL statements into one atomic unit of work — all commit or all roll back. Use transactions whenever multiple writes must succeed together (debit + credit + ledger insert). Keep transactions short to reduce lock contention.
-
-**Example:**
-```sql
-BEGIN;
-UPDATE accounts SET balance_cents = balance_cents - 1000 WHERE id = $1 AND balance_cents >= 1000;
-UPDATE accounts SET balance_cents = balance_cents + 1000 WHERE id = $2;
-INSERT INTO ledger(from_id, to_id, amount_cents) VALUES ($1, $2, 1000);
-COMMIT;
--- On failure: ROLLBACK;
-```
-
-**Follow-up:** Check `UPDATE ... WHERE balance >= amount` rowcount — don’t trust unchecked balances under concurrency.
-
----
-
-### Q14. Explain ACID. `[Critical]`
-
-**Answer:** **Atomicity** — all-or-nothing. **Consistency** — constraints/invariants hold after commit. **Isolation** — concurrent transactions don’t see each other’s incomplete work beyond the isolation level. **Durability** — committed data survives crashes (WAL/fsync). Banking systems lean hard on A, C, and D; isolation is tuned for throughput vs correctness.
-
-**Example:**
-```text
-Transfer: debit + credit must be Atomic.
-CHECK/FK keep Consistency.
-Isolation stops dirty reads of half-finished transfers.
-Durability means a committed payment is not lost after restart.
-```
-
-**Follow-up:** “Consistency” here is DB constraints/state rules — not CAP theorem consistency.
-
----
-
-### Q15. What are isolation levels? `[Critical]`
-
-**Answer:** Isolation levels control what anomalies concurrent transactions can see. From weaker to stronger (typical SQL standard): **Read Uncommitted** → **Read Committed** → **Repeatable Read** → **Serializable**. Stronger levels reduce anomalies but increase locking/abort rates. Postgres default is Read Committed; MySQL InnoDB default is Repeatable Read.
-
-**Example:**
-```sql
--- Postgres
-BEGIN TRANSACTION ISOLATION LEVEL SERIALIZABLE;
--- critical balance logic
-COMMIT;
-
-SET TRANSACTION ISOLATION LEVEL REPEATABLE READ;
-```
-
-**Follow-up:** Pick the weakest level that still preserves your invariant — often Read Committed + row locks (`FOR UPDATE`) for account balances.
-
----
-
-### Q16. Dirty read, non-repeatable read, phantom read? `[Critical]`
-
-**Answer:** **Dirty read:** see uncommitted data from another transaction (can vanish on rollback). **Non-repeatable read:** re-read the same row and see a committed change by another txn. **Phantom read:** re-run a range query and see new/missing rows from another txn’s inserts/deletes. Serializable aims to prevent all three; weaker levels allow some.
-
-**Example:**
-```text
-Dirty:     T1 updates balance, T2 reads it, T1 rolls back → T2 saw fiction
-Non-rep:   T1 reads balance 100; T2 commits debit; T1 reads 50
-Phantom:   T1 counts OPEN accounts = 3; T2 inserts new OPEN; T1 counts 4
-```
-
-**Follow-up:** Map which isolation levels allow which anomaly — classic interview table.
-
-| Anomaly            | Read Uncommitted | Read Committed | Repeatable Read | Serializable |
-|--------------------|------------------|----------------|-----------------|--------------|
-| Dirty read         | Possible         | No             | No              | No           |
-| Non-repeatable     | Possible         | Possible       | No*             | No           |
-| Phantom            | Possible         | Possible       | Possible*       | No           |
-
-\*Engine-specific nuances (InnoDB RR prevents many phantoms via next-key locks; Postgres RR is snapshot-based).
-
----
-
-### Q17. What are deadlocks? How do you handle them? `[High]`
-
-**Answer:** A deadlock happens when transactions wait on each other’s locks in a cycle. The DB detects it and aborts one transaction. Prevent by locking resources in a consistent order (e.g. always lock the lower account id first), keeping transactions short, and retrying the aborted transaction safely/idempotently.
-
-**Example:**
-```sql
--- Always lock accounts in sorted id order
-SELECT * FROM accounts
-WHERE id IN ($1, $2)
-ORDER BY id
-FOR UPDATE;
-```
-
-**Follow-up:** App layer should catch deadlock errors and retry with backoff for idempotent operations.
-
----
-
-### Q18. Optimistic vs pessimistic locking? `[High]`
-
-**Answer:** **Pessimistic** locks the row while you work (`SELECT FOR UPDATE`) so others wait — good for high-contention balances. **Optimistic** stores a version/timestamp and updates only if the version matches; on conflict, retry — good for low contention. Banking transfers often use pessimistic locks inside a transaction; profile updates may use optimistic versions.
-
-**Example:**
-```sql
--- Pessimistic
-BEGIN;
-SELECT balance_cents FROM accounts WHERE id = $1 FOR UPDATE;
-UPDATE accounts SET balance_cents = balance_cents - $2 WHERE id = $1;
-COMMIT;
-
--- Optimistic
-UPDATE accounts
-SET balance_cents = balance_cents - $2,
-    version = version + 1
-WHERE id = $1 AND version = $3;
--- if rowcount = 0 → someone else won; reload and retry
-```
-
-**Follow-up:** Sequelize/TypeORM both support version columns for optimistic locking and `LOCK.UPDATE` / pessimistic lock modes.
-
----
-
-### Q19. How do you optimize a slow SQL query? `[Critical]`
-
-**Answer:** Measure first (`EXPLAIN`/`EXPLAIN ANALYZE`), ensure selective indexes match filters/joins, avoid `SELECT *`, reduce scanned rows early, rewrite bad correlated subqueries, fix accidental cartesian joins, and paginate with keyset instead of huge `OFFSET`. Check statistics are fresh (`ANALYZE`). Don’t add random indexes without evidence.
-
-**Example:**
-```sql
-EXPLAIN ANALYZE
-SELECT * FROM transactions
-WHERE account_id = $1
-ORDER BY created_at DESC
-LIMIT 50;
-
--- Prefer keyset pagination
-SELECT * FROM transactions
-WHERE account_id = $1
-  AND (created_at, id) < ($2, $3)
-ORDER BY created_at DESC, id DESC
-LIMIT 50;
-```
-
-**Follow-up:** Mention covering indexes, partial indexes (`WHERE status = 'OPEN'`), and avoiding functions on indexed columns in `WHERE` when possible.
-
----
-
-### Q20. How do you read EXPLAIN output? `[High]`
-
-**Answer:** `EXPLAIN` shows the planner’s chosen plan; `EXPLAIN ANALYZE` runs it and shows actual timings/rows. Look for sequential scans on large tables when you expected index use, nested loop joins with huge row estimates, and big mismatches between estimated vs actual rows (stale stats). Cost numbers are planner units; actual time in ANALYZE is what users feel.
-
-**Example:**
-```sql
-EXPLAIN (ANALYZE, BUFFERS)
-SELECT u.email, COUNT(a.id)
-FROM users u
-LEFT JOIN accounts a ON a.user_id = u.id
-WHERE u.status = 'ACTIVE'
-GROUP BY u.email;
-```
-
-**Follow-up:** “Seq Scan isn’t always bad” — on tiny tables it can beat an index. Bad when millions of rows are scanned repeatedly.
-
----
-
-### Q21. UNION vs UNION ALL? `[High]`
-
-**Answer:** `UNION` concatenates result sets and removes duplicates (extra sort/hash). `UNION ALL` keeps duplicates and is cheaper. Use `UNION ALL` unless you truly need distinct rows.
-
-**Example:**
-```sql
-SELECT email FROM customers
-UNION ALL
-SELECT email FROM prospects;
-```
-
-**Follow-up:** Column counts/types must match across branches.
-
----
-
-### Q22. DELETE vs TRUNCATE vs DROP? `[Critical]`
-
-**Answer:** **DELETE** removes rows (optional `WHERE`); can be transactional/logged row-by-row; fires triggers; FK-checked. **TRUNCATE** empties a table quickly (deallocates pages); usually cannot selectively filter; in many engines minimal logging; may reset identity; often blocked by FKs. **DROP** removes the table (or DB object) definition and data entirely.
-
-**Example:**
-```sql
-DELETE FROM sessions WHERE expires_at < NOW();  -- selective
-TRUNCATE TABLE staging_imports;                 -- wipe all rows fast
-DROP TABLE staging_imports;                     -- remove table
-```
-
-**Follow-up:** Production caution — `TRUNCATE`/`DROP` are destructive; prefer migrations and backups. `DELETE` without `WHERE` still leaves the table structure.
-
----
-
-### Q23. What are unique constraints vs unique indexes? `[Medium]`
-
-**Answer:** Both enforce uniqueness. A unique constraint is an integrity rule; engines typically implement it with a unique index. You can also create a unique index directly. Partial unique indexes (Postgres) enforce uniqueness only for a subset of rows — useful with soft deletes.
-
-**Example:**
-```sql
-ALTER TABLE users ADD CONSTRAINT users_email_key UNIQUE (email);
-
--- Soft-delete friendly (Postgres)
-CREATE UNIQUE INDEX users_email_active_uq
-ON users(email)
-WHERE deleted_at IS NULL;
-```
-
-**Follow-up:** Composite unique constraints model business rules like “one salary account type per user.”
-
----
-
-### Q24. NULL handling in SQL — common pitfalls? `[High]`
-
-**Answer:** `NULL` means unknown. `= NULL` is always unknown — use `IS NULL` / `IS NOT NULL`. Aggregates ignore NULLs (`SUM` of empty set is NULL, `COUNT(col)` skips NULLs, `COUNT(*)` counts rows). In unique constraints, multiple NULLs are often allowed (engine-specific).
-
-**Example:**
-```sql
-SELECT * FROM users WHERE middle_name IS NULL;
-SELECT COUNT(*) AS rows, COUNT(phone) AS with_phone FROM users;
-COALESCE(phone, 'N/A');
-```
-
-**Follow-up:** `NOT IN (subquery with NULL)` can return empty unexpectedly — prefer `NOT EXISTS`.
-
----
-
-### Q25. Indexes on low-cardinality columns — useful or not? `[Medium]`
-
-**Answer:** A standalone index on a boolean/status with 2–3 values is often unused because a large fraction of the table matches. Prefer composite indexes that combine status with a selective column, or partial indexes for the rare value (`WHERE status = 'LOCKED'`).
-
-**Example:**
-```sql
-CREATE INDEX idx_accounts_locked ON accounts(user_id)
-WHERE status = 'LOCKED';
-```
-
-**Follow-up:** Cardinality + selectivity beat “index every column” cargo cult.
-
----
-
-### Q26. What is a covering index / index-only scan? `[Medium]`
-
-**Answer:** If an index contains all columns needed by a query, the engine may answer from the index without touching the table heap (index-only scan in Postgres, subject to visibility map). This cuts I/O for hot read queries.
-
-**Example:**
-```sql
--- Query only needs user_id + created_at + amount
-CREATE INDEX idx_txn_cover
-ON transactions(account_id, created_at DESC, amount_cents);
-
-SELECT created_at, amount_cents
-FROM transactions
-WHERE account_id = $1
-ORDER BY created_at DESC
-LIMIT 20;
-```
-
-**Follow-up:** Don’t make every index covering — write amplification grows.
-
----
-
-### Q27. How do transactions interact with DDL? `[Medium]`
-
-**Answer:** In Postgres, most DDL is transactional (can run inside a transaction and roll back). In MySQL, DDL often causes implicit commits. Know your dialect before wrapping migrations with app transactions. Long DDL locks can block production traffic — use online/schema-change strategies for large tables.
-
-**Example:**
-```sql
--- Postgres
-BEGIN;
-ALTER TABLE users ADD COLUMN status VARCHAR(20) DEFAULT 'ACTIVE';
-UPDATE users SET status = 'ACTIVE' WHERE status IS NULL;
-COMMIT;
-```
-
-**Follow-up:** Expanding locks vs rewriting tables — mention `pt-online-schema-change` / `gh-ost` / Postgres `CREATE INDEX CONCURRENTLY` as awareness.
-
----
-
-### Q28. Practical: find duplicate emails. `[High]`
-
-**Answer:** Group by the column and keep groups with `HAVING COUNT(*) > 1`. Use a window function when you need every duplicate row, not just the key.
-
-**Example:**
 ```sql
 SELECT email, COUNT(*)
 FROM users
 GROUP BY email
 HAVING COUNT(*) > 1;
-
-SELECT *
-FROM (
-  SELECT u.*,
-         COUNT(*) OVER (PARTITION BY email) AS cnt
-  FROM users u
-) t
-WHERE cnt > 1;
 ```
 
-**Follow-up:** Fix with a unique constraint after cleaning data.
+## Q10. UNION vs UNION ALL?
 
----
+**Answer:** UNION combines results and removes duplicates. UNION ALL keeps duplicates and is usually faster. Use UNION ALL unless duplicates must be removed.
 
-### Q29. Practical: second-highest salary / Nth value. `[High]`
+## Q11. What is a subquery? What is EXISTS?
 
-**Answer:** Prefer `DENSE_RANK` or `ROW_NUMBER` over brittle `MAX`/`LIMIT` tricks when ties matter. State how ties should behave.
+**Answer:** A subquery is a query inside another query. EXISTS checks whether the subquery returns at least one row. It is useful when checking whether a related record exists.
 
-**Example:**
+```sql
+SELECT u.*
+FROM users u
+WHERE EXISTS (
+  SELECT 1 FROM orders o WHERE o.user_id = u.id
+);
+```
+
+## Q12. How do you find users who have no orders?
+
+**Answer:** Use NOT EXISTS or a LEFT JOIN and check for a NULL on the right side. NOT EXISTS is a clear, NULL-safe option.
+
+```sql
+SELECT u.*
+FROM users u
+WHERE NOT EXISTS (
+  SELECT 1 FROM orders o WHERE o.user_id = u.id
+);
+```
+
+## Q13. What is normalization? Why do we need it? `[High]`
+
+**Answer:** Normalization splits related data into sensible tables and connects them with keys. It reduces duplicate data and prevents insert, update, and delete anomalies. Denormalize only when there is a measured read-performance reason and a consistency plan.
+
+## Q14. What is a transaction? `[Critical]`
+
+**Answer:** A transaction groups multiple database operations into one unit. Either all operations commit, or none of them do. Use it when related writes must succeed together, such as debiting one account and crediting another.
+
+```sql
+BEGIN;
+UPDATE accounts SET balance = balance - 500 WHERE id = 1;
+UPDATE accounts SET balance = balance + 500 WHERE id = 2;
+INSERT INTO transfers(from_id, to_id, amount) VALUES (1, 2, 500);
+COMMIT;
+-- If an operation fails: ROLLBACK;
+```
+
+## Q15. Explain ACID. `[Critical]`
+
+**Answer:**
+- **Atomicity:** all operations commit, or none do.
+- **Consistency:** committed data obeys database constraints and business rules.
+- **Isolation:** concurrent transactions are controlled so they don't interfere in unsafe ways.
+- **Durability:** committed data survives a crash.
+
+## Q16. What are isolation levels? `[Critical]`
+
+**Answer:** Isolation levels control what one transaction can see while other transactions are running. Common levels are Read Uncommitted, Read Committed, Repeatable Read, and Serializable. Stronger isolation prevents more anomalies but can reduce throughput or cause retries. Defaults differ by database.
+
+## Q17. What is the difference between locking and isolation?
+
+**Answer:** Isolation is the overall rule for what concurrent transactions can observe. Locks are one mechanism databases use to enforce those rules and coordinate writes. For example, `SELECT ... FOR UPDATE` locks selected rows so competing transactions must wait before changing them.
+
+## Q18. What are dirty reads, non-repeatable reads, and phantom reads? `[High]`
+
+**Answer:**
+- **Dirty read:** reading another transaction's uncommitted change.
+- **Non-repeatable read:** reading the same row twice and seeing a different committed value.
+- **Phantom read:** repeating a range query and seeing extra or missing rows due to another transaction's insert/delete.
+
+## Q19. Optimistic vs pessimistic locking? `[Critical]`
+
+**Answer:** Pessimistic locking locks the row while the transaction works, commonly with `FOR UPDATE`; other writers wait. Optimistic locking checks a version number during update; if the version changed, the update affects zero rows and the application handles the conflict.
+
+```sql
+-- Pessimistic
+BEGIN;
+SELECT balance FROM accounts WHERE id = 10 FOR UPDATE;
+UPDATE accounts SET balance = balance - 100 WHERE id = 10;
+COMMIT;
+
+-- Optimistic
+UPDATE accounts
+SET balance = balance - 100, version = version + 1
+WHERE id = 10 AND version = 4;
+-- Check affected rows: 0 means a conflict.
+```
+
+## Q20. How do you prevent a balance from becoming negative under concurrent requests? `[Critical]`
+
+**Answer:** Do not read the balance in one query and later update it without protection. Use a transaction with a row lock, or one atomic conditional update, then check the affected-row count.
+
+```sql
+UPDATE accounts
+SET balance = balance - 100
+WHERE id = 10 AND balance >= 100;
+```
+
+If zero rows were updated, the account was missing or the balance was insufficient. In real code, distinguish those cases if the API needs different errors.
+
+## Q21. What is a deadlock? How do you reduce it?
+
+**Answer:** A deadlock occurs when transactions wait on each other's locks in a cycle. The database aborts one transaction. Reduce deadlocks by locking rows in a consistent order and keeping transactions short. Retry an aborted operation only when it is safe and idempotent.
+
+## Q22. How do you debug a slow SQL query? `[Critical]`
+
+**Answer:** Start with the actual slow query and its parameters. Use `EXPLAIN` (and `EXPLAIN ANALYZE` carefully) to inspect scans, joins, row estimates, and execution time. Check indexes, returned row count, N+1 queries, and whether the query fetches unnecessary columns.
+
+```sql
+EXPLAIN ANALYZE
+SELECT id, created_at
+FROM orders
+WHERE user_id = 10
+ORDER BY created_at DESC
+LIMIT 20;
+```
+
+## Q23. What is the difference between a sequential scan and an index scan?
+
+**Answer:** A sequential scan reads the table rows; an index scan uses an index to locate matching rows. A sequential scan is not always bad: for a small table or a query returning many rows, it may be cheaper.
+
+## Q24. OFFSET vs keyset pagination? `[High]`
+
+**Answer:** OFFSET asks the database to skip earlier rows, so deep pages can become slow. Keyset pagination uses the last-seen sort key to fetch the next page. Use a stable order with a unique tie-breaker.
+
+```sql
+SELECT id, created_at
+FROM orders
+WHERE (created_at, id) < ('2026-01-01', 500)
+ORDER BY created_at DESC, id DESC
+LIMIT 20;
+```
+
+## Q25. DELETE vs TRUNCATE vs DROP? `[High]`
+
+**Answer:** DELETE removes selected rows (or all rows if no WHERE). TRUNCATE quickly empties a table. DROP removes the table itself. Their locking, logging, trigger, identity, and transaction behavior varies by database; treat TRUNCATE and DROP as destructive operations.
+
+## Q26. How does NULL behave in SQL?
+
+**Answer:** NULL means missing or unknown, not zero or an empty string. Use `IS NULL` or `IS NOT NULL`, not `= NULL`. `COUNT(column)` ignores NULL values; `COUNT(*)` counts rows.
+
+## Q27. Practical query: get the second-highest distinct salary. `[High]`
+
+**Answer:** Use DENSE_RANK so tied salaries share the same rank.
+
 ```sql
 SELECT salary
 FROM (
   SELECT salary,
          DENSE_RANK() OVER (ORDER BY salary DESC) AS rnk
   FROM employees
-) t
+) ranked
 WHERE rnk = 2;
 ```
 
-**Follow-up:** `DISTINCT salary ORDER BY salary DESC OFFSET 1 LIMIT 1` works for simple cases but is weaker on ties/portability.
+## Q28. Practical query: latest order for each user. `[High]`
 
----
-
-### Q30. Practical: users with no accounts (anti-join). `[High]`
-
-**Answer:** Use `NOT EXISTS`, `LEFT JOIN ... WHERE right.id IS NULL`, or `EXCEPT`. `NOT EXISTS` is usually clear and NULL-safe.
-
-**Example:**
-```sql
-SELECT u.*
-FROM users u
-WHERE NOT EXISTS (
-  SELECT 1 FROM accounts a WHERE a.user_id = u.id
-);
-
--- equivalent pattern
-SELECT u.*
-FROM users u
-LEFT JOIN accounts a ON a.user_id = u.id
-WHERE a.id IS NULL;
-```
-
-**Follow-up:** Prefer `NOT EXISTS` over `NOT IN` when the subquery can return NULL.
-
----
-
-### Q31. Practical: running daily totals and statement query. `[Medium]`
-
-**Answer:** Combine date truncation with window `SUM` for statement-style running balances per account.
-
-**Example:**
-```sql
-SELECT
-  account_id,
-  created_at,
-  amount_cents,
-  SUM(amount_cents) OVER (
-    PARTITION BY account_id
-    ORDER BY created_at, id
-    ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
-  ) AS balance_after
-FROM transactions
-WHERE account_id = $1
-  AND created_at >= $2
-  AND created_at < $3
-ORDER BY created_at, id;
-```
-
-**Follow-up:** Immutable append-only ledger + computed balance is an interview-friendly banking design answer.
-
----
-
-### Q32. Practical: pagination that doesn’t get slower. `[High]`
-
-**Answer:** Deep `OFFSET` forces the DB to scan/skip many rows. Keyset (seek) pagination uses a cursor on the sorted key (`WHERE (created_at, id) < (?, ?)`). Stable ordering needs a unique tie-breaker (`id`).
-
-**Example:**
-```sql
--- Avoid for page 10,000
-SELECT * FROM transactions ORDER BY id DESC OFFSET 200000 LIMIT 50;
-
--- Prefer
-SELECT * FROM transactions
-WHERE id < $1
-ORDER BY id DESC
-LIMIT 50;
-```
-
-**Follow-up:** Cursor APIs map cleanly to keyset pagination in Node services.
-
----
-
-### Q33. What happens if you forget a JOIN condition? `[Medium]`
-
-**Answer:** You get a cartesian product — every left row paired with every right row — which explodes row counts and can take down a service. Always verify join predicates and expected cardinality in code review and EXPLAIN.
-
-**Example:**
-```sql
--- Dangerous
-SELECT * FROM users, accounts; -- CROSS JOIN
-
--- Intended
-SELECT * FROM users u
-JOIN accounts a ON a.user_id = u.id;
-```
-
-**Follow-up:** Sudden huge temp files / memory in EXPLAIN ANALYZE often points here.
-
----
-
-### Q34. Stored procedures vs app-side SQL — what do banks sometimes prefer? `[Medium]`
-
-**Answer:** Procedures keep logic close to data and can reduce round-trips; app-side SQL (via Sequelize/TypeORM) keeps business logic in versioned Node code and is easier for most Node teams to test. Many modern Node backends keep orchestration in services and use SQL/ORM for persistence; critical batch jobs may still use SQL functions. Be ready to say you can do both and choose based on ops standards.
-
-**Example:**
-```sql
--- Simple SQL function sketch (Postgres)
-CREATE OR REPLACE FUNCTION transfer(from_id UUID, to_id UUID, amt BIGINT)
-RETURNS void AS $$
-BEGIN
-  UPDATE accounts SET balance_cents = balance_cents - amt WHERE id = from_id;
-  UPDATE accounts SET balance_cents = balance_cents + amt WHERE id = to_id;
-END;
-$$ LANGUAGE plpgsql;
-```
-
-**Follow-up:** If the JD is Node + Sequelize, lead with transactions in Node services unless they ask for PL/pgSQL.
-
----
-
-### Q35. Quick checklist before you say “query is fine.” `[Critical]`
-
-**Answer:** Confirm correctness first (joins, NULLs, duplicates), then concurrency (transaction + locking), then performance (`EXPLAIN ANALYZE`, indexes, limits). For financial updates: row lock or version check, constraint validation, and an immutable audit/ledger row.
-
-**Example:**
-```text
-1) Right rows?  2) Safe under concurrency?  3) Indexed access path?
-4) Bounded result set?  5) Idempotent retry if deadlock/serialization failure?
-```
-
-**Follow-up:** This checklist shows senior judgment even if syntax is simple.
-
----
-
-## Cheat sheet
+**Answer:** Use ROW_NUMBER partitioned by user and order newest first.
 
 ```sql
--- Keys & indexes
-PRIMARY KEY | FOREIGN KEY | UNIQUE | CREATE INDEX | CREATE UNIQUE INDEX
-
--- Joins
-INNER JOIN | LEFT JOIN | CROSS JOIN
-
--- Filter / aggregate
-WHERE → GROUP BY → HAVING → SELECT → ORDER BY → LIMIT
-
--- Set ops
-UNION ALL  -- prefer unless distinct needed
-UNION      -- distinct
-
--- Destructive
-DELETE FROM t WHERE ...;  -- rows
-TRUNCATE t;               -- all rows, keep table
-DROP TABLE t;             -- remove table
-
--- Concurrency
-BEGIN; ... COMMIT; | ROLLBACK;
-SELECT ... FOR UPDATE;
-SET TRANSACTION ISOLATION LEVEL READ COMMITTED | REPEATABLE READ | SERIALIZABLE;
-
--- Plan
-EXPLAIN ANALYZE SELECT ...;
+SELECT id, user_id, created_at
+FROM (
+  SELECT o.*,
+         ROW_NUMBER() OVER (
+           PARTITION BY user_id ORDER BY created_at DESC, id DESC
+         ) AS rn
+  FROM orders o
+) ranked
+WHERE rn = 1;
 ```
 
-**Common interview traps:** `WHERE` vs `HAVING`, `UNION` vs `UNION ALL`, `DELETE` vs `TRUNCATE` vs `DROP`, NULLs with `NOT IN`, OFFSET pagination, and claiming Serializable is “always required” without discussing throughput.
+## Quick recall
+
+- PK uniquely identifies; FK protects relationships.
+- Index speeds reads but adds write/storage cost.
+- INNER = matching rows; LEFT = all left rows plus matches.
+- WHERE filters rows; HAVING filters groups.
+- Transaction = all commit or all roll back.
+- ACID = Atomicity, Consistency, Isolation, Durability.
+- Isolation is the rule; locks are one mechanism.
+- FOR UPDATE = pessimistic row lock.
+- Version check = optimistic locking.
+- EXPLAIN = inspect the query plan.
+- Keyset pagination avoids expensive deep OFFSET.
