@@ -245,6 +245,133 @@ FROM (
 WHERE rn = 1;
 ```
 
+## Q29. Stored procedure vs function? `[High]`
+
+**Answer:** Both store reusable logic in the database. A function returns a value or table and can be used inside SQL expressions/queries. A procedure is called with `CALL` and is intended for performing operations; transaction-control capabilities depend on the database and call context.
+
+```sql
+-- PostgreSQL function
+CREATE FUNCTION add_tax(amount NUMERIC)
+RETURNS NUMERIC
+LANGUAGE SQL
+AS $$ SELECT amount * 1.18 $$;
+
+SELECT add_tax(100);
+
+-- PostgreSQL procedure
+CREATE PROCEDURE close_old_sessions()
+LANGUAGE SQL
+AS $$ DELETE FROM sessions WHERE expires_at < NOW() $$;
+
+CALL close_old_sessions();
+```
+
+**Follow-up:** Use functions for reusable calculations/query logic; procedures for database-side workflows or operations. Keep business logic in Node.js when that makes it easier to test, version, and maintain.
+
+## Q30. What is a database trigger? `[High]`
+
+**Answer:** A trigger runs automatically when an event such as INSERT, UPDATE, or DELETE happens on a table. It is commonly used for audit records or enforcing database-side rules. Avoid hiding too much business logic in triggers because it makes writes harder to trace.
+
+```sql
+CREATE TRIGGER audit_user_update
+AFTER UPDATE ON users
+FOR EACH ROW
+EXECUTE FUNCTION log_user_change();
+```
+
+**Follow-up:** A trigger is event-driven; a stored procedure/function is explicitly called (a trigger may call a function).
+
+## Q31. What is a VIEW? What is a MATERIALIZED VIEW? `[High]`
+
+**Answer:** A view is a saved SQL query; it normally reads the underlying tables when queried. A materialized view stores the query result physically, so reads can be faster, but the data must be refreshed to reflect changes.
+
+```sql
+CREATE VIEW active_users AS
+SELECT id, email FROM users WHERE status = 'ACTIVE';
+
+CREATE MATERIALIZED VIEW monthly_totals AS
+SELECT date_trunc('month', created_at) AS month, SUM(amount) AS total
+FROM payments
+GROUP BY 1;
+
+REFRESH MATERIALIZED VIEW monthly_totals;
+```
+
+**Follow-up:** Use a view for reusable query logic/security abstraction; materialized view for expensive read-heavy reporting where some staleness is acceptable.
+
+## Q32. What is a CTE? How is it different from a subquery? `[High]`
+
+**Answer:** A CTE is a named query introduced with `WITH`. It can make multi-step SQL easier to read and can be recursive. A subquery is nested directly inside another query. Neither is automatically faster; inspect the query plan.
+
+```sql
+WITH paid_orders AS (
+  SELECT user_id, amount FROM orders WHERE status = 'PAID'
+)
+SELECT user_id, SUM(amount)
+FROM paid_orders
+GROUP BY user_id;
+```
+
+## Q33. What are constraints? Explain NOT NULL, UNIQUE, CHECK, and DEFAULT. `[Critical]`
+
+**Answer:** Constraints protect data correctness at the database level. NOT NULL requires a value, UNIQUE prevents duplicates, CHECK enforces a condition, and DEFAULT supplies a value when one is omitted.
+
+```sql
+CREATE TABLE accounts (
+  id BIGINT PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  balance NUMERIC(12,2) NOT NULL DEFAULT 0,
+  CONSTRAINT non_negative_balance CHECK (balance >= 0)
+);
+```
+
+**Follow-up:** Validate in the API for a good user experience, but keep important invariants as database constraints too.
+
+## Q34. What is a sequence / IDENTITY column?
+
+**Answer:** A sequence generates numeric values, commonly for primary keys. In PostgreSQL, `GENERATED ... AS IDENTITY` is the modern standard SQL approach. Generated values can have gaps; don't assume IDs are gapless or represent transaction order.
+
+```sql
+CREATE TABLE orders (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  status TEXT NOT NULL
+);
+```
+
+## Q35. What is a temporary table?
+
+**Answer:** A temporary table stores intermediate data for a session or transaction and is automatically removed according to its lifetime settings. It can help with multi-step batch/reporting work, but it is not a replacement for a properly designed permanent table.
+
+```sql
+CREATE TEMP TABLE recent_orders AS
+SELECT * FROM orders WHERE created_at >= NOW() - INTERVAL '7 days';
+```
+
+## Q36. What is a cursor? When would you use one?
+
+**Answer:** A cursor processes a query result a row or small batch at a time. It can help when procedural processing is unavoidable, but set-based SQL is usually simpler and faster. In Node.js, streaming/paginating query results may be more suitable for large result sets.
+
+## Q37. What are common index types in PostgreSQL?
+
+**Answer:** B-tree is the default and suits equality, range, and sorting queries. GIN is useful for values such as arrays, JSONB, and full-text search. GiST supports specialized searches such as geometric/range data. Choose based on the operator and query pattern, not by memorizing names.
+
+```sql
+CREATE INDEX idx_orders_created_at ON orders USING BTREE (created_at);
+CREATE INDEX idx_events_payload ON events USING GIN (payload);
+```
+
+## Q38. What is the difference between ON DELETE CASCADE, RESTRICT, and SET NULL?
+
+**Answer:** CASCADE deletes dependent child rows automatically. RESTRICT prevents deleting a parent while dependent rows exist. SET NULL keeps the child row but clears its foreign key (so that column must allow NULL). Choose based on the business rule; be especially careful with financial or audit data.
+
+## Q39. What is the difference between a database transaction and a stored procedure?
+
+**Answer:** A transaction is a boundary that makes a group of operations commit or roll back together. A stored procedure is reusable database-side code. A procedure may execute statements within a transaction, but it is not itself the same concept as a transaction.
+
+## Q40. How do you choose between SQL in Node.js and database-side logic?
+
+**Answer:** Keep request handling and most business orchestration in Node.js for testability and maintainability. Use SQL for joins, filtering, aggregation, and data-intensive work. Use functions, procedures, or triggers when database-side execution provides a clear benefit and the team can maintain it safely.
+
 ## Quick recall
 
 - PK uniquely identifies; FK protects relationships.
