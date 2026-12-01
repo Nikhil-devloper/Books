@@ -36,7 +36,7 @@ CREATE INDEX idx_orders_user_date ON orders(user_id, created_at);
 
 ## Q5. How do you decide which columns to index?
 
-**Answer:** Look at frequent and slow queries. Consider columns used in `WHERE`, `JOIN`, and `ORDER BY`, their selectivity, and the write cost. Confirm the improvement with `EXPLAIN`; don't add indexes blindly.
+**Answer:** I first identify frequently executed and slow queries. Then I look at columns used in `WHERE`, `JOIN`, and `ORDER BY` clauses. I consider selectivity because columns that filter down to fewer records are often good candidates. If queries frequently filter using multiple columns, I consider a composite index and choose the column order based on query patterns. Finally, I use `EXPLAIN ANALYZE` to check whether the database uses the index and whether performance actually improves. I avoid unnecessary indexes because they increase storage and write overhead.
 
 ## Q6. Explain INNER JOIN vs LEFT JOIN. `[Critical]`
 
