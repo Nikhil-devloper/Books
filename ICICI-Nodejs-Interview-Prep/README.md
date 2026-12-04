@@ -62,6 +62,7 @@ Expect depth on **correctness under concurrency**, **SQL/Sequelize**, **async be
 | [14-experience.md](./14-experience.md) | STAR templates (fill with your facts) |
 | [15-revision-sheet.md](./15-revision-sheet.md) | Last-hour one-line cheat sheet |
 | [16-mock-interview.md](./16-mock-interview.md) | Timed 30-min mock + scoring |
+| [17-microservices-backend-faqs.md](./17-microservices-backend-faqs.md) | Microservices, Express layers, Sequelize, migrations, pagination, TypeScript, async + Node.js FAQs |
 
 ---
 
