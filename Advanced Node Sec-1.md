@@ -271,3 +271,266 @@ This allows us to build backend applications using JavaScript without directly w
 **Core concept:**
 
 Node.js = V8 + libuv + Node.js APIs and runtime infrastructure.
+============================================================================================================
+
+
+# Advanced Node.js – Lecture 2: How Node.js Works Internally
+
+## 1. Objective of This Lecture
+
+In the previous lecture, we learned that Node.js provides a consistent JavaScript API to access functionality implemented using:
+
+- **V8:** JavaScript engine.
+- **libuv:** Handles asynchronous I/O, event loop and thread pool.
+- **C++:** Implements native functionality in Node.js.
+
+In this lecture, we will trace one Node.js standard library function to understand how Node.js internally connects JavaScript with C++.
+
+### Exercise
+
+1. Pick a function from the Node.js standard library.
+2. Find its implementation in the Node.js source code.
+3. Understand how Node.js connects JavaScript code to C++.
+4. Identify how V8 and libuv fit into the architecture.
+
+---
+
+## 2. Function Selected: PBKDF2
+
+We will investigate `pbkdf2`, a function available in Node.js's built-in `crypto` module.
+
+**PBKDF2 = Password-Based Key Derivation Function 2**
+
+It is a cryptographic algorithm used to derive a secure key from a password.
+
+### Common use cases
+
+- Password hashing and storage.
+- Password-based key derivation.
+- Protecting passwords against brute-force attacks when configured appropriately.
+
+### Example
+
+```javascript
+const crypto = require('crypto');
+
+crypto.pbkdf2(
+  'myPassword',
+  'randomSalt',
+  100000,
+  64,
+  'sha512',
+  (err, derivedKey) => {
+    if (err) throw err;
+
+    console.log(derivedKey.toString('hex'));
+  }
+);
+```
+
+**Note:** PBKDF2 is a key derivation function, not a simple hash function.
+
+---
+
+## 3. Explore Node.js Source Code
+
+GitHub repository:
+
+https://github.com/nodejs/node
+
+The Node.js repository contains two important directories:
+
+| Directory | Responsibility |
+|---|---|
+| `lib/` | JavaScript implementation of Node.js standard library APIs |
+| `src/` | C++ implementation and integration with V8 and libuv |
+
+Think of them as two sides of Node.js:
+
+- `lib/` → JavaScript world.
+- `src/` → C++ world.
+
+---
+
+## 4. Find PBKDF2 in JavaScript Source Code
+
+Navigate through the following directory structure:
+
+```text
+node/
+├── lib/
+│   └── internal/
+│       └── crypto/
+│           └── pbkdf2.js
+│
+└── src/
+```
+
+Source file:
+
+https://github.com/nodejs/node/blob/main/lib/internal/crypto/pbkdf2.js
+
+Inside this file, we find:
+
+- Required modules.
+- Function declarations.
+- Input validation.
+- Function exports.
+
+The contents look similar to ordinary JavaScript code that we write in our applications.
+
+### Understanding the PBKDF2 Function
+
+The JavaScript implementation defines the `pbkdf2()` function.
+
+It performs input validation and eventually delegates the actual cryptographic operation to another function.
+
+Simplified representation:
+
+```javascript
+function pbkdf2(password, salt, iterations, keylen, digest, callback) {
+    // Input validation
+
+    // Delegate to internal implementation
+}
+```
+
+The important takeaway:
+
+**The JavaScript API does not necessarily perform the underlying operation itself. It can delegate the work to native C++ code.**
+
+---
+
+## 5. Understanding process.binding()
+
+Inside the JavaScript implementation, the lecture identifies this mechanism:
+
+```javascript
+process.binding('crypto');
+```
+
+This is an internal Node.js mechanism that connects JavaScript code with native C++ bindings.
+
+Conceptually:
+
+```text
+JavaScript Code
+      |
+      v
+Node.js JavaScript Library (lib/)
+      |
+      v
+process.binding()
+      |
+      v
+Native C++ Implementation (src/)
+```
+
+**Important:** `process.binding()` is an internal API. Application developers should not use it directly.
+
+Modern Node.js internals also use other binding mechanisms.
+
+---
+
+## 6. Complete Execution Flow
+
+```text
+1. Application JavaScript
+          |
+          v
+   crypto.pbkdf2()
+          |
+          v
+2. Node.js JavaScript Library
+   lib/internal/crypto/pbkdf2.js
+          |
+          v
+3. Native Binding Mechanism
+          |
+          v
+4. Node.js C++ Implementation
+   src/
+          |
+          v
+5. Native Cryptographic Implementation
+   OpenSSL / Node.js native infrastructure
+          |
+          v
+6. Result returned to JavaScript
+          |
+          v
+   Callback receives derived key
+```
+
+### Where do V8 and libuv fit?
+
+- **V8:** Executes JavaScript and facilitates interaction with native bindings.
+- **C++:** Implements native functionality.
+- **libuv:** Provides asynchronous work scheduling infrastructure, including its thread pool.
+
+The exact implementation path depends on the Node.js version.
+
+---
+
+## 7. Key Concepts to Remember
+
+| Concept | Responsibility |
+|---|---|
+| V8 | Executes JavaScript |
+| libuv | Event loop, asynchronous I/O and thread pool |
+| C++ | Native Node.js implementation |
+| `lib/` | JavaScript standard library source |
+| `src/` | Native C++ source |
+| `process.binding()` | Internal connection between JS and native code |
+| PBKDF2 | Password-based key derivation algorithm |
+
+---
+
+## 8. Interview Questions
+
+### Q1. Where is Node.js standard library JavaScript code located?
+
+Inside the `lib/` directory of the Node.js repository.
+
+### Q2. Where is Node.js native C++ implementation located?
+
+Inside the `src/` directory.
+
+### Q3. How does Node.js connect JavaScript APIs to native C++ implementations?
+
+Through internal native binding mechanisms.
+
+### Q4. What is PBKDF2?
+
+A password-based key derivation function used to derive cryptographic keys from passwords.
+
+### Q5. Does V8 handle all Node.js operations?
+
+No.
+
+V8 executes JavaScript. Node.js uses native C++ implementations and libuv for additional system-level and asynchronous functionality.
+
+---
+
+## 9. Key Takeaway
+
+Node.js is not just V8.
+
+It is a combination of:
+
+1. JavaScript APIs.
+2. V8 JavaScript engine.
+3. C++ native implementations.
+4. libuv asynchronous infrastructure.
+
+When we call a Node.js standard library function, its JavaScript API may act as a wrapper that delegates the actual work to native implementations.
+
+---
+
+## 10. Further Reading
+
+- [Node.js GitHub Repository](https://github.com/nodejs/node)
+- [Node.js Crypto Documentation](https://nodejs.org/api/crypto.html)
+- [Node.js PBKDF2 Source Code](https://github.com/nodejs/node/blob/main/lib/internal/crypto/pbkdf2.js)
+- [Node.js src Directory](https://github.com/nodejs/node/tree/main/src)
+
