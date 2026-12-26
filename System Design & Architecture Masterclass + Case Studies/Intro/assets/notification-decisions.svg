@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="430" viewBox="0 0 900 430" role="img" aria-labelledby="title desc">
+  <title id="title">Notification design follows delivery requirements</title>
+  <desc id="desc">Start by asking how quickly a notification must arrive. If immediate delivery is required, use an open connection for an online user. If the user is offline, retain the notification and deliver it after reconnect. If delay is acceptable, polling or deferred delivery may work.</desc>
+  <defs>
+    <marker id="arr" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#50627a"/></marker>
+    <style>
+      .node{fill:#f4f8fc;stroke:#526780;stroke-width:2;rx:14}
+      .ask{fill:#e6f3ff;stroke:#2878b5}
+      .online{fill:#eaf6ec;stroke:#41854a}
+      .later{fill:#fff4dd;stroke:#aa7600}
+      .t{font:600 18px system-ui,-apple-system,Segoe UI,sans-serif;fill:#16263b;text-anchor:middle}
+      .s{font:15px system-ui,-apple-system,Segoe UI,sans-serif;fill:#33445a;text-anchor:middle}
+      .edge{stroke:#50627a;stroke-width:2;fill:none;marker-end:url(#arr)}
+      .label{font:14px system-ui,-apple-system,Segoe UI,sans-serif;fill:#33445a;text-anchor:middle}
+    </style>
+  </defs>
+  <rect width="900" height="430" fill="white"/>
+  <text x="450" y="40" class="t" style="font-size:23px">Start with the notification requirement</text>
+  <rect x="300" y="70" width="300" height="80" class="node ask"/>
+  <text x="450" y="103" class="t">How quickly must it arrive?</text>
+  <text x="450" y="128" class="s">Clarify the product promise first</text>
+  <path d="M380 150 L230 210" class="edge"/><text x="275" y="178" class="label">Immediately</text>
+  <path d="M520 150 L670 210" class="edge"/><text x="625" y="178" class="label">Delay is acceptable</text>
+  <rect x="65" y="220" width="330" height="80" class="node online"/>
+  <text x="230" y="252" class="t">Is the user connected?</text>
+  <text x="230" y="278" class="s">Online: send over an open connection</text>
+  <rect x="515" y="220" width="320" height="80" class="node later"/>
+  <text x="675" y="252" class="t">Choose a delayed path</text>
+  <text x="675" y="278" class="s">Polling or deferred delivery may fit</text>
+  <path d="M150 300 L150 347" class="edge"/><text x="110" y="329" class="label">No</text>
+  <rect x="65" y="355" width="330" height="60" class="node"/>
+  <text x="230" y="381" class="t">Keep pending; deliver on reconnect</text>
+  <text x="230" y="402" class="s">A live connection cannot reach an offline device</text>
+</svg>
